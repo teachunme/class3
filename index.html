@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全班賽車大獎賽</title>
+    <style>
+        :root { --track-bg: #444; --grass: #2ecc71; --finish: #fff; }
+        body { font-family: 'PingFang TC', sans-serif; background: #333; color: white; margin: 0; padding: 10px; }
+        
+        .scoreboard { background: rgba(0,0,0,0.5); padding: 15px; border-radius: 15px; margin-bottom: 20px; text-align: center; }
+        
+        /* 賽道容器 */
+        .race-container { display: flex; flex-direction: column; gap: 8px; max-width: 1200px; margin: 0 auto; }
+        
+        .lane-wrapper { display: flex; align-items: center; background: #555; border-radius: 5px; padding: 5px; cursor: pointer; transition: 0.2s; }
+        .lane-wrapper:hover { background: #666; }
+        
+        .student-info { width: 80px; font-size: 13px; font-weight: bold; text-align: right; margin-right: 15px; flex-shrink: 0; }
+        
+        .track { position: relative; flex-grow: 1; height: 40px; background: var(--track-bg); border-top: 1px dashed #777; border-bottom: 1px dashed #777; overflow: hidden; }
+        
+        /* 終點線 */
+        .finish-line { position: absolute; right: 0; top: 0; bottom: 0; width: 15px; background: repeating-conic-gradient(#fff 0% 25%, #000 0% 50%) 50% / 10px 10px; opacity: 0.3; }
+
+        /* 賽車/圖像本體 */
+        .car-sprite { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-size: 24px; transition: left 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275); display: flex; align-items: center; gap: 5px; }
+        .car-sprite span { font-size: 10px; background: rgba(0,0,0,0.6); padding: 2px 5px; border-radius: 4px; }
+
+        /* 彈出視窗 */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 100; justify-content: center; align-items: center; }
+        .modal-content { background: white; color: #333; padding: 25px; border-radius: 20px; width: 90%; max-width: 400px; text-align: center; }
+        
+        .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+        button { padding: 12px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; }
+        .btn-add { background: #d4edda; color: #155724; }
+        .btn-sub { background: #f8d7da; color: #721c24; }
+        .btn-close { background: #ddd; width: 100%; margin-top: 15px; }
+    </style>
+</head>
+<body>
+
+<div class="scoreboard">
+    <h1>🏎️ 班級賽車大獎賽</h1>
+    <p>點擊選手賽道即可加分/扣分</p>
+    <button onclick="sortClass()">🏆 依名次排序</button>
+    <button onclick="resetAll()" style="background:#cc0000; color:white;">⚠️ 重置全班</button>
+</div>
+
+<div class="race-container" id="race-container"></div>
+
+<!-- 加減分對話框 -->
+<div id="modal" class="modal">
+    <div class="modal-content">
+        <h2 id="modal-name">學生姓名</h2>
+        <div id="modal-score" style="font-size: 30px; font-weight: bold;">0 XP</div>
+        <p id="modal-rank">目前形態：🏎️ 賽車</p>
+        <hr>
+        <div class="btn-grid">
+            <button class="btn-add" onclick="changeScore(1)">準時交作業 +1</button>
+            <button class="btn-add" onclick="changeScore(1)">學習進步 +1</button>
+            <button class="btn-add" onclick="changeScore(1)">準時回條 +1</button>
+            <button class="btn-add" onclick="changeScore(1)">好行為 +1</button>
+            <button class="btn-sub" onclick="changeScore(-1)">遲交作業 -1</button>
+            <button class="btn-sub" onclick="changeScore(-1)">表現欠佳 -1</button>
+        </div>
+        <button class="btn-close" onclick="closeModal()">關閉</button>
+    </div>
+</div>
+
+<script>
+    const totalStudents = 28;
+    const maxScore = 18; // 到達無敵星星的分數，作為賽道 100% 的依據
+    let students = JSON.parse(localStorage.getItem('racingClass')) || [];
+    let activeIndex = null;
+
+    // 初始化 28 位學生
+    if (students.length === 0) {
+        for (let i = 1; i <= totalStudents; i++) {
+            students.push({ id: i, name: i + " 號", score: 0 });
+        }
+        save();
+    }
+
+    // 根據分數決定顯示的圖像
+    function getSprite(score) {
+        if (score >= 18) return '⭐'; // 第六等級
+        if (score >= 15) return '👑'; // 第五等級
+        if (score >= 12) return '❓'; // 第四等級
+        if (score >= 9)  return '📦'; // 第三等級
+        if (score >= 6)  return '🍄'; // 第二等級
+        if (score >= 3)  return '🐢'; // 第一等級
+        return '🏎️'; // 起始等級
+    }
+
+    function render() {
+        const container = document.getElementById('race-container');
+        container.innerHTML = '';
+        
+        students.forEach((s, idx) => {
+            const percentage = Math.min((s.score / maxScore) * 95, 95); // 限制最大長度
+            const sprite = getSprite(s.score);
+            
+            const lane = document.createElement('div');
+            lane.className = 'lane-wrapper';
+            lane.onclick = () => openModal(idx);
+            lane.innerHTML = `
+                <div class="student-info">${s.name}</div>
+                <div class="track">
+                    <div class="finish-line"></div>
+                    <div class="car-sprite" style="left: ${percentage}%">
+                        ${sprite} <span>${s.score} XP</span>
+                    </div>
+                </div>
+            `;
+            container.appendChild(lane);
+        });
+    }
+
+    function openModal(idx) {
+        activeIndex = idx;
+        const s = students[idx];
+        document.getElementById('modal-name').innerText = s.name;
+        document.getElementById('modal-score').innerText = s.score + " XP";
+        document.getElementById('modal-rank').innerText = "目前形態：" + getSprite(s.score);
+        document.getElementById('modal').style.display = 'flex';
+    }
+
+    function closeModal() {
+        document.getElementById('modal').style.display = 'none';
+        render();
+    }
+
+    function changeScore(pts) {
+        students[activeIndex].score += pts;
+        if (students[activeIndex].score < 0) students[activeIndex].score = 0;
+        
+        const s = students[activeIndex];
+        document.getElementById('modal-score').innerText = s.score + " XP";
+        document.getElementById('modal-rank').innerText = "目前形態：" + getSprite(s.score);
+        save();
+    }
+
+    function sortClass() {
+        students.sort((a, b) => b.score - a.score);
+        render();
+    }
+
+    function resetAll() {
+        if(confirm("確定要重置全班分數嗎？")) {
+            students.forEach(s => s.score = 0);
+            save();
+            render();
+        }
+    }
+
+    function save() {
+        localStorage.setItem('racingClass', JSON.stringify(students));
+    }
+
+    render();
+</script>
+</body>
+</html>
